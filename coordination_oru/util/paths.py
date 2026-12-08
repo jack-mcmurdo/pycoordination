@@ -12,19 +12,20 @@ from __future__ import annotations
 import math
 import pathlib
 from importlib import resources
-from typing import Iterable
+from typing import Iterable, Sequence
 
 from coordination_oru.metacsp.spatial.pose import Pose, PoseSteering
 
 
 def _parse_path_lines(lines: Iterable[str], source: str) -> tuple[PoseSteering, ...]:
-    """Parse ``x y theta [steering]`` lines (blank/# lines ignored)."""
+    """Parse ``x y theta [steering]`` lines (blank/# lines ignored). The
+    fields are separated by whitespace, commas, or both (``x, y, theta``)."""
     out: list[PoseSteering] = []
     for line in lines:
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        parts = stripped.split()
+        parts = stripped.replace(",", " ").split()
         if len(parts) < 3:
             continue
         x, y, theta = float(parts[0]), float(parts[1]), float(parts[2])
@@ -36,9 +37,38 @@ def _parse_path_lines(lines: Iterable[str], source: str) -> tuple[PoseSteering, 
 
 
 def load_path(file: pathlib.Path) -> tuple[PoseSteering, ...]:
-    """Load a coordination_oru ``.path`` file from an arbitrary location."""
+    """Load a coordination_oru ``.path`` file from an arbitrary location.
+    One pose per line, ``x y theta [steering]``, separated by whitespace or
+    commas."""
     with file.open() as f:
         return _parse_path_lines(f, str(file))
+
+
+def resample_path(
+    path: Sequence[PoseSteering], min_distance: float, *, keep_last: bool = True
+) -> tuple[PoseSteering, ...]:
+    """Thin a path to a minimum spacing: starting from the first pose, a
+    pose is kept only if it is more than ``min_distance`` metres (straight
+    line) from the last kept one — Java's ``Missions.setMinPathDistance`` /
+    ``resamplePath``. The coordinator reasons in path indices, so this sets
+    how much path one index stands for.
+
+    ``keep_last`` (default) always keeps the final pose, so the path still
+    ends at its goal; the last segment may then be shorter than
+    ``min_distance``. Java drops a final pose that is too close; pass
+    ``keep_last=False`` for that. A negative ``min_distance`` returns the
+    path unchanged, as in Java.
+    """
+    path = tuple(path)
+    if min_distance < 0 or not path:
+        return path
+    out = [path[0]]
+    for ps in path[1:]:
+        if ps.getPose().distanceTo(out[-1].getPose()) > min_distance:
+            out.append(ps)
+    if keep_last and out[-1] is not path[-1]:
+        out.append(path[-1])
+    return tuple(out)
 
 
 def load_path_file(name: str) -> tuple[PoseSteering, ...]:

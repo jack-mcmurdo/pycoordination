@@ -89,3 +89,12 @@ Deadlocks and replanning are counted on the coordinator:
 
 `nonliveStatesDetected` and the deadlocked callback repeat every control
 period while a cycle lasts, so neither counts deadlocks.
+
+## Paths from files
+
+`coordination_oru.util.paths.load_path(file)` reads one pose per line,
+`x y theta [steering]`, separated by whitespace or commas.
+`resample_path(path, min_distance)` thins a dense path to a minimum
+spacing (Java's `Missions.setMinPathDistance`); since critical sections,
+critical points and the ordering heuristics all count path indices, the
+spacing sets how much path one index stands for.
