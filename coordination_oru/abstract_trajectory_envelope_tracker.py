@@ -123,6 +123,24 @@ class AbstractTrajectoryEnvelopeTracker(abc.ABC):
     @abc.abstractmethod
     def getRobotReport(self) -> RobotReport: ...
 
+    # --------------------------------------------------------------- metrics
+
+    def getStoppageTime(self) -> float:
+        """Seconds this tracker's robot has stood still at a critical point
+        (Java's ``getStoppageTime``). Trackers that do not measure it report
+        0.0."""
+        return 0.0
+
+    def getStops(self) -> int:
+        """How many times the robot has resumed from a stop at a critical
+        point (Java's ``getStops``)."""
+        return 0
+
+    def getElapsedTrackingTime(self) -> float:
+        """Seconds this tracker has been tracking its envelope (Java's
+        ``getElapsedTrackingTime``)."""
+        return 0.0
+
     def onPositionUpdate(self) -> list[str] | None:
         if self.cb is not None:
             return self.cb.onPositionUpdate()

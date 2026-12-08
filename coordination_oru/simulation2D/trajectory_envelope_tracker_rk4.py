@@ -120,6 +120,9 @@ class TrajectoryEnvelopeTrackerRK4(AbstractTrajectoryEnvelopeTracker):
         self.MAX_VELOCITY = maxVelocity
         self.MAX_ACCELERATION = maxAcceleration
         self.state = State(0.0, 0.0)
+        self.elapsedTrackingTime = 0.0
+        self.stoppageTime = 0.0
+        self.stops = 0
         self._useInternalCPs = True
         self._internalCriticalPoints: list[int] = []
         self._curvatureDampening: list[float] = []
@@ -302,10 +305,18 @@ class TrajectoryEnvelopeTrackerRK4(AbstractTrajectoryEnvelopeTracker):
     def getCurrentTimeInMillis(self) -> int:
         return self.tec.getCurrentTimeInMillis()
 
+    def getStoppageTime(self) -> float:
+        return self.stoppageTime
+
+    def getStops(self) -> int:
+        return self.stops
+
+    def getElapsedTrackingTime(self) -> float:
+        return self.elapsedTrackingTime
+
     # ------------------------------------------------------------- main loop
 
     async def _run(self) -> None:
-        elapsed_tracking_time = 0.0
         delta_time = 0.0
         at_cp = False
 
@@ -324,11 +335,13 @@ class TrajectoryEnvelopeTrackerRK4(AbstractTrajectoryEnvelopeTracker):
 
             if not skip_integration:
                 if at_cp:
+                    # resuming from the critical point: that was one stop
+                    self.stops += 1
                     at_cp = False
                 slowing_down = self.state.getPosition() >= self.positionToSlowDown
                 dampening = self.getCurvatureDampening(self.getRobotReport().getPathIndex(), False)
                 integrateRK4(
-                    self.state, elapsed_tracking_time, delta_time, slowing_down, self.MAX_VELOCITY, dampening, self.MAX_ACCELERATION
+                    self.state, self.elapsedTrackingTime, delta_time, slowing_down, self.MAX_VELOCITY, dampening, self.MAX_ACCELERATION
                 )
 
             self.onPositionUpdate()
@@ -336,6 +349,9 @@ class TrajectoryEnvelopeTrackerRK4(AbstractTrajectoryEnvelopeTracker):
             await asyncio.sleep(self.trackingPeriodInMillis / 1000.0)
 
             delta_time = (time.monotonic() - time_start)
-            elapsed_tracking_time += delta_time
+            self.elapsedTrackingTime += delta_time
+            # a period spent standing at the critical point is stoppage time
+            if skip_integration:
+                self.stoppageTime += delta_time
 
         await asyncio.sleep(WAIT_AMOUNT_AT_END_MILLIS / 1000.0)

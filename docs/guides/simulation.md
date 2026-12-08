@@ -61,3 +61,20 @@ The examples' progress printer, the viewers, and the tests all read the same
 public state: `tec.trackers`, `getRobotReport()`, `tec.allCriticalSections`,
 `getCurrentDependencies()`, `isDeadlocked()`. Nothing needs hooks into the
 core.
+
+## Metrics
+
+The coordinator keeps a few counters per robot, read at any time:
+
+| Call | Value |
+|---|---|
+| `getRobotStoppageTime(id)` | seconds the robot has stood still at critical points |
+| `getRobotStops(id)` | how many times it has resumed from such a stop |
+| `getElapsedTrackingTime(id)` | seconds it has spent driving |
+| `getTotalStoppageTime()` | the stoppage time summed over all robots |
+
+They run over all of a robot's missions: when a mission ends its tracker is
+discarded, but its numbers stay in the totals. A tracker reports its own
+share through `getStoppageTime()`, `getStops()` and
+`getElapsedTrackingTime()`; the RK4 tracker measures them, the parking
+tracker reports zeros.

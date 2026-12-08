@@ -128,6 +128,11 @@ class AbstractTrajectoryEnvelopeCoordinator(abc.ABC):
 
         self.isDriving: dict[int, bool] = {}
 
+        # (stoppage time [s], stops, elapsed tracking time [s]) of each
+        # robot's finished missions; the tracker of a mission is discarded
+        # when it ends, and its metrics would go with it.
+        self._finishedTrackingMetrics: dict[int, tuple[float, int, float]] = {}
+
         self.criticalPointSafetyMargin = 0.0
 
         self._lock = asyncio.Lock()
@@ -372,6 +377,43 @@ class AbstractTrajectoryEnvelopeCoordinator(abc.ABC):
     def inParkingPose(self, robotID: int) -> bool:
         rr = self.getRobotReport(robotID)
         return rr is not None and rr.getPathIndex() == -1
+
+    # ----------------------------------------------------------------- metrics
+
+    def _trackingMetrics(self, robotID: int) -> tuple[float, int, float]:
+        stoppage, stops, elapsed = self._finishedTrackingMetrics.get(robotID, (0.0, 0, 0.0))
+        tracker = self.trackers.get(robotID)
+        if tracker is not None:
+            stoppage += tracker.getStoppageTime()
+            stops += tracker.getStops()
+            elapsed += tracker.getElapsedTrackingTime()
+        return stoppage, stops, elapsed
+
+    def _retireTrackingMetrics(self, robotID: int) -> None:
+        """Fold the current tracker's metrics into the robot's totals; call
+        right before that tracker is replaced."""
+        self._finishedTrackingMetrics[robotID] = self._trackingMetrics(robotID)
+
+    def getRobotStoppageTime(self, robotID: int) -> float:
+        """Seconds the robot has stood still at critical points, over all of
+        its missions so far (0.0 for an unknown robot). Java's method of the
+        same name reads only the current tracker, so it drops to 0 once a
+        mission ends; here the finished missions stay counted."""
+        return self._trackingMetrics(robotID)[0]
+
+    def getRobotStops(self, robotID: int) -> int:
+        """How many times the robot has resumed from a stop at a critical
+        point, over all of its missions so far."""
+        return self._trackingMetrics(robotID)[1]
+
+    def getElapsedTrackingTime(self, robotID: int) -> float:
+        """Seconds the robot has spent driving its missions so far."""
+        return self._trackingMetrics(robotID)[2]
+
+    def getTotalStoppageTime(self) -> float:
+        """Sum of :meth:`getRobotStoppageTime` over every robot."""
+        robotIDs = set(self.trackers) | set(self._finishedTrackingMetrics)
+        return sum(self.getRobotStoppageTime(robotID) for robotID in robotIDs)
 
     # --------------------------------------------------------------- messaging
 
@@ -966,6 +1008,8 @@ class AbstractTrajectoryEnvelopeCoordinator(abc.ABC):
                     old_tracker = coordinator.trackers.get(robotID)
                     if old_tracker is not None:
                         coordinator.communicatedCPs.pop(old_tracker, None)
+                    # placeRobot below replaces the driving tracker
+                    coordinator._retireTrackingMetrics(robotID)
 
                     # Park at the *current* envelope's final pose: the envelope
                     # may have been replaced mid-drive (truncation, replanning),
