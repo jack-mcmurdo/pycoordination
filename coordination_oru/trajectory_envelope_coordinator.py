@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import time
 from typing import TYPE_CHECKING, Callable
 
 import networkx as nx
@@ -45,6 +46,13 @@ if TYPE_CHECKING:
     from coordination_oru.metacsp.spatial.trajectory_envelope import TrajectoryEnvelope
 
 log = get_logger(__name__)
+
+
+def _cycleKey(cycle: list[int]) -> tuple[int, ...]:
+    """A cycle of robot IDs with its smallest ID first, so that the same
+    cycle reported from a different starting robot compares equal."""
+    start = cycle.index(min(cycle))
+    return tuple(cycle[start:] + cycle[:start])
 
 
 class TrajectoryEnvelopeCoordinator(AbstractTrajectoryEnvelopeCoordinator):
@@ -77,6 +85,11 @@ class TrajectoryEnvelopeCoordinator(AbstractTrajectoryEnvelopeCoordinator):
         self.isBlocked = False
         self.isDeadlockedFlag = False
         self.deadlockedCycles: list[list[int]] = []
+        # Deadlocks, counted once each: goes up when a cycle enters
+        # deadlockedCycles and not again while it stays there.
+        self.deadlocksCounter = 0
+        # Wall time spent inside rePlanPath (lock waits and planning), seconds.
+        self.replanningTime = 0.0
 
         self.deadlockedCallback: Callable[[], None] | None = None
         self.replanFailedCallback: Callable[[set[int]], None] | None = None
@@ -115,6 +128,22 @@ class TrajectoryEnvelopeCoordinator(AbstractTrajectoryEnvelopeCoordinator):
 
     def setStaticReplan(self, value: bool) -> None:
         self.staticReplan = value
+
+    # --------------------------------------------------------------- metrics
+
+    def getDeadlocksCounter(self) -> int:
+        """Number of distinct deadlocks so far. A deadlock is counted when
+        its cycle enters :attr:`deadlockedCycles` and not again while it
+        stays there, so the count does not depend on how many control
+        periods a deadlock lasts (``nonliveStatesDetected`` and the
+        deadlocked callback both repeat every period)."""
+        return self.deadlocksCounter
+
+    def getReplanningTime(self) -> float:
+        """Wall time, in seconds, spent inside :meth:`rePlanPath` so far.
+        The attempts themselves are counted by ``replanningTrialsCounter``
+        and ``successfulReplanningTrialsCounter``."""
+        return self.replanningTime
 
     def setFakeCoordination(self, fake: bool) -> None:
         self.fake = fake
@@ -200,6 +229,8 @@ class TrajectoryEnvelopeCoordinator(AbstractTrajectoryEnvelopeCoordinator):
                     break
             if allStopped:
                 deadlockedCycles.append(list(cycle))
+        previous = {_cycleKey(cycle) for cycle in self.deadlockedCycles}
+        self.deadlocksCounter += len({_cycleKey(cycle) for cycle in deadlockedCycles} - previous)
         self.deadlockedCycles = deadlockedCycles
         self.isDeadlockedFlag = bool(deadlockedCycles)
         return self.isDeadlockedFlag
@@ -443,6 +474,7 @@ class TrajectoryEnvelopeCoordinator(AbstractTrajectoryEnvelopeCoordinator):
         ``replanningStoppingPoints`` — and re-acquire only for the
         ``replacePath`` commit."""
         ret = False
+        startedAt = time.monotonic()
         try:
             for robotID in sorted(robotsToReplan):
                 async with self._lock:
@@ -490,6 +522,7 @@ class TrajectoryEnvelopeCoordinator(AbstractTrajectoryEnvelopeCoordinator):
             # cancelled mid-plan, without re-entering the lock.
             for robotID in robotsToReplan:
                 self.replanningStoppingPoints.pop(robotID, None)
+            self.replanningTime += time.monotonic() - startedAt
         # Past the finally, so a cancelled replan never reports failure.
         if not ret and self.replanFailedCallback is not None:
             self.replanFailedCallback(set(robotsToReplan))

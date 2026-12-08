@@ -78,3 +78,14 @@ discarded, but its numbers stay in the totals. A tracker reports its own
 share through `getStoppageTime()`, `getStops()` and
 `getElapsedTrackingTime()`; the RK4 tracker measures them, the parking
 tracker reports zeros.
+
+Deadlocks and replanning are counted on the coordinator:
+
+| Call or attribute | Value |
+|---|---|
+| `getDeadlocksCounter()` | distinct deadlocks: one per cycle entering `deadlockedCycles`, however long it stays |
+| `replanningTrialsCounter`, `successfulReplanningTrialsCounter` | replans attempted and succeeded |
+| `getReplanningTime()` | seconds of wall time spent inside `rePlanPath` |
+
+`nonliveStatesDetected` and the deadlocked callback repeat every control
+period while a cycle lasts, so neither counts deadlocks.
