@@ -90,6 +90,17 @@ Deadlocks and replanning are counted on the coordinator:
 `nonliveStatesDetected` and the deadlocked callback repeat every control
 period while a cycle lasts, so neither counts deadlocks.
 
+## Uncontrollable agents
+
+`addUncontrollableRobots(*ids)` marks agents the fleet cannot plan for:
+pedestrians, manually driven vehicles. No critical section is computed
+between two uncontrollable agents, so they are never coordinated with each
+other (and may overlap); each of them is still coordinated with every
+controllable robot. `removeUncontrollableRobots(*ids)`,
+`resetUncontrollableRobots()` and `isUncontrollable(id)` complete the set.
+Who yields at a shared critical section is still up to the comparators,
+which can ask `isUncontrollable`.
+
 ## Paths from files
 
 `coordination_oru.util.paths.load_path(file)` reads one pose per line,

@@ -112,6 +112,7 @@ class AbstractTrajectoryEnvelopeCoordinator(abc.ABC):
         self.robotMaxAcceleration: dict[int, float] = {}
 
         self.muted: set[int] = set()
+        self.uncontrollableRobots: set[int] = set()
 
         self.yieldIfParking = True
         self.checkEscapePoses = True
@@ -235,6 +236,24 @@ class AbstractTrajectoryEnvelopeCoordinator(abc.ABC):
 
     def setCheckEscapePoses(self, value: bool) -> None:
         self.checkEscapePoses = value
+
+    # --------------------------------------------------- uncontrollable agents
+
+    def addUncontrollableRobots(self, *robotIDs: int) -> None:
+        """Mark robots as uncontrollable agents (pedestrians, manually driven
+        vehicles). No critical section is computed between two uncontrollable
+        agents: they are not coordinated with each other, only with the
+        controllable robots."""
+        self.uncontrollableRobots.update(robotIDs)
+
+    def removeUncontrollableRobots(self, *robotIDs: int) -> None:
+        self.uncontrollableRobots.difference_update(robotIDs)
+
+    def resetUncontrollableRobots(self) -> None:
+        self.uncontrollableRobots.clear()
+
+    def isUncontrollable(self, robotID: int) -> bool:
+        return robotID in self.uncontrollableRobots
 
     # ----------------------------------------------------------------- muting
 
@@ -742,9 +761,13 @@ class AbstractTrajectoryEnvelopeCoordinator(abc.ABC):
             assert da is not None and db is not None
             return min(da, db)
 
+        def bothUncontrollable(a: TrajectoryEnvelope, b: TrajectoryEnvelope) -> bool:
+            # two uncontrollable agents are not coordinated with each other
+            return self.isUncontrollable(a.getRobotID()) and self.isUncontrollable(b.getRobotID())
+
         for te_a in drivingEnvelopes:
             for te_b in self.envelopesToTrack:
-                if te_a.getRobotID() == te_b.getRobotID():
+                if te_a.getRobotID() == te_b.getRobotID() or bothUncontrollable(te_a, te_b):
                     continue
                 for cs in self.getCriticalSections(
                     te_a, minStartFor(te_a), te_b, minStartFor(te_b), self.checkEscapePoses, maxDim(te_a, te_b)
@@ -753,7 +776,7 @@ class AbstractTrajectoryEnvelopeCoordinator(abc.ABC):
 
         for i, te_a in enumerate(self.envelopesToTrack):
             for te_b in self.envelopesToTrack[i + 1 :]:
-                if te_a.getRobotID() == te_b.getRobotID():
+                if te_a.getRobotID() == te_b.getRobotID() or bothUncontrollable(te_a, te_b):
                     continue
                 for cs in self.getCriticalSections(
                     te_a, minStartFor(te_a), te_b, minStartFor(te_b), self.checkEscapePoses, maxDim(te_a, te_b)
@@ -762,7 +785,7 @@ class AbstractTrajectoryEnvelopeCoordinator(abc.ABC):
 
         for te_a in drivingEnvelopes:
             for te_b in self.currentParkingEnvelopes:
-                if te_a.getRobotID() == te_b.getRobotID():
+                if te_a.getRobotID() == te_b.getRobotID() or bothUncontrollable(te_a, te_b):
                     continue
                 for cs in self.getCriticalSections(
                     te_a, minStartFor(te_a), te_b, minStartFor(te_b), self.checkEscapePoses, maxDim(te_a, te_b)
@@ -771,7 +794,7 @@ class AbstractTrajectoryEnvelopeCoordinator(abc.ABC):
 
         for te_a in self.envelopesToTrack:
             for te_b in self.currentParkingEnvelopes:
-                if te_a.getRobotID() == te_b.getRobotID():
+                if te_a.getRobotID() == te_b.getRobotID() or bothUncontrollable(te_a, te_b):
                     continue
                 for cs in self.getCriticalSections(
                     te_a, minStartFor(te_a), te_b, minStartFor(te_b), self.checkEscapePoses, maxDim(te_a, te_b)
