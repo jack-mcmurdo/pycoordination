@@ -101,6 +101,34 @@ controllable robot. `removeUncontrollableRobots(*ids)`,
 Who yields at a shared critical section is still up to the comparators,
 which can ask `isUncontrollable`.
 
+## Replayed pedestrians
+
+`TrajectoryEnvelopeCoordinatorSimulationWithPedestrians` runs robots among
+recorded pedestrians. A track file has one sample per line,
+`x y theta u v timestamp` (pose, velocity in m/s, time in seconds):
+
+```python
+tec = TrajectoryEnvelopeCoordinatorSimulationWithPedestrians(MAX_VELOCITY=1.0, MAX_ACCELERATION=1.0)
+...
+tec.addPedestrian(7, PedestrianTrajectory("person7.txt"), pedestrian_footprint)
+tec.dispatchPedestrians()   # the pedestrians' clock starts now
+tec.addMissions(Mission(robot_id, robot_path))
+```
+
+`addPedestrian` makes the id an uncontrollable agent with the
+`PedestrianForwardModel` (it can always stop) and hands its missions to
+`TrajectoryEnvelopeTrackerPedestrian`. `dispatchPedestrians` places each
+pedestrian at its first pose when its track's start time comes and sends
+it off; the mission starts within about a control period of that.
+
+The tracker replays the track on the pedestrian's own clock: tracking time
+minus the time it has stood still. The pose is interpolated between the
+two samples around that clock. A pedestrian is coordinated like a robot:
+at a critical section the comparators decide who goes first, and a
+pedestrian that has to yield stands at its critical point, then walks on
+from where it stopped. Its standing time and stops are read with
+`getRobotStoppageTime(id)` and `getRobotStops(id)`.
+
 ## Paths from files
 
 `coordination_oru.util.paths.load_path(file)` reads one pose per line,
