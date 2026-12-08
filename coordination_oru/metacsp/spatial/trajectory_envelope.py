@@ -7,7 +7,7 @@ over. It bundles:
 * The robot id that owns it.
 * Two STP node indices (``start_node`` and ``end_node``) that participate
   in the all-pairs distance matrix.
-* The :class:`SpatialEnvelope` — the union of per-waypoint footprints, plus
+* The :class:`SpatialEnvelope` — the area swept by the footprint, plus
   the per-waypoint footprints themselves so we can localise where two
   envelopes start to interfere.
 
@@ -39,7 +39,7 @@ class SpatialEnvelope:
     footprint), with the per-waypoint footprints cached in addition.
     """
 
-    geometry: BaseGeometry  # union of all per-waypoint footprints
+    geometry: BaseGeometry  # swept area: union of the hulls of consecutive footprints
     footprints: tuple[Polygon, ...]  # per-waypoint footprints in path order
     path: tuple[PoseSteering, ...]
     footprint: Polygon  # the robot footprint centered at the origin
@@ -59,11 +59,20 @@ class SpatialEnvelope:
 def compute_spatial_envelope(
     path: Sequence[PoseSteering], footprint: Polygon
 ) -> SpatialEnvelope:
-    """Sweep ``footprint`` along ``path`` and union the result."""
+    """Sweep ``footprint`` along ``path``: the union of the convex hulls of
+    every two consecutive footprints, as Java's
+    ``TrajectoryEnvelope.createSpatialEnvelope`` builds it. The hulls close
+    the gap between waypoints that lie further apart than the footprint is
+    long (a recorded pedestrian track, a coarsely sampled path); without
+    them such an envelope falls apart into islands, and so do its critical
+    sections."""
     if not path:
         raise ValueError("path must contain at least one PoseSteering")
     polys = tuple(place_footprint(footprint, ps.pose) for ps in path)
-    union = unary_union(polys)
+    if len(polys) == 1:
+        union = polys[0]
+    else:
+        union = unary_union([unary_union((a, b)).convex_hull for a, b in zip(polys, polys[1:])])
     return SpatialEnvelope(
         geometry=union, footprints=polys, path=tuple(path), footprint=footprint
     )
